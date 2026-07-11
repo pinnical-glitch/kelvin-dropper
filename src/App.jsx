@@ -102,6 +102,7 @@ export default function App() {
   const [showOnboarding, setShowOnboarding] = useState(() => {
     try { return !localStorage.getItem('kelvin-onboarded'); } catch { return false; }
   });
+  const [onboardStep, setOnboardStep] = useState(0);
 
   const handleReset = useCallback(() => {
     setResetSignal((s) => s + 1);
@@ -483,21 +484,36 @@ export default function App() {
         {showOnboarding && (
           <div className="onboarding-overlay" role="dialog" aria-modal="true" aria-label="Getting started">
             <div className="onboarding-card glass-surface">
-              <div className="onboarding-title">Welcome to the Kelvin Dropper</div>
-              <p className="onboarding-lead">
-                A live simulation of Kelvin's 1867 water-drop electrostatic generator.
-                Tune the apparatus and watch charge build until a spark jumps the gap.
-              </p>
-              <ul className="onboarding-list">
-                <li><strong>Sliders (right)</strong> — adjust flow, gap, capacitance &amp; more. Changes apply live.</li>
-                <li><strong>Potential bar</strong> — climbs as induction feedback charges the buckets.</li>
-                <li><strong>Spark</strong> — once voltage beats air's breakdown, a discharge fires between the spheres.</li>
-                <li><strong>OPTIMIZE</strong> auto-tunes for max power or efficiency; <strong>PAUSE</strong> / <strong>RESET</strong> steer the run.</li>
-                <li>Press <kbd>⌨</kbd> any time for the full keyboard shortcut list.</li>
-              </ul>
-              <button onClick={dismissOnboarding} className="btn btn-onboard-ok">
-                Start exploring
-              </button>
+              {onboardStep === 0 ? (
+                <div className="onboarding-creator">
+                  <div className="onboarding-creator-label">Creator</div>
+                  <div className="onboarding-creator-name">Andrew Fady</div>
+                  <button onClick={() => setOnboardStep(1)} className="btn btn-onboard-ok">
+                    Next
+                  </button>
+                  <button onClick={dismissOnboarding} className="onboarding-skip">
+                    Skip
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="onboarding-title">Welcome to the Kelvin Dropper</div>
+                  <p className="onboarding-lead">
+                    A live simulation of Kelvin's 1867 water-drop electrostatic generator.
+                    Tune the apparatus and watch charge build until a spark jumps the gap.
+                  </p>
+                  <ul className="onboarding-list">
+                    <li><strong>Sliders (right)</strong> — adjust flow, gap, capacitance &amp; more. Changes apply live.</li>
+                    <li><strong>Potential bar</strong> — climbs as induction feedback charges the buckets.</li>
+                    <li><strong>Spark</strong> — once voltage beats air's breakdown, a discharge fires between the spheres.</li>
+                    <li><strong>OPTIMIZE</strong> auto-tunes for max power or efficiency; <strong>PAUSE</strong> / <strong>RESET</strong> steer the run.</li>
+                    <li>Press <kbd>⌨</kbd> any time for the full keyboard shortcut list.</li>
+                  </ul>
+                  <button onClick={dismissOnboarding} className="btn btn-onboard-ok">
+                    Start exploring
+                  </button>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -598,7 +614,7 @@ export default function App() {
                 </div>
               )}
             </div>
-            <button onClick={() => setShowOnboarding(true)} className="btn-icon"
+            <button onClick={() => { setOnboardStep(0); setShowOnboarding(true); }} className="btn-icon"
               title="How to use the simulator" aria-label="Show help">
               ?
             </button>

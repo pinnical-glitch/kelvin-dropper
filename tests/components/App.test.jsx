@@ -71,7 +71,13 @@ describe('App', () => {
   it('renders the header with title', () => {
     render(<App />);
     expect(screen.getByText('Kelvin Dropper')).toBeInTheDocument();
-    expect(screen.getByText('Andrew Fady')).toBeInTheDocument();
+    expect(screen.getAllByText('Andrew Fady').length).toBeGreaterThan(0);
+  });
+
+  it('shows the creator layer first in onboarding', () => {
+    render(<App />);
+    expect(screen.getByText('Creator')).toBeInTheDocument();
+    expect(screen.getAllByText('Andrew Fady').length).toBeGreaterThan(0);
   });
 
   it('renders a canvas element for the simulation', () => {
