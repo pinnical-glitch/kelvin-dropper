@@ -13,12 +13,12 @@ export default defineConfig({
         name: 'Kelvin Water Dropper',
         short_name: 'Kelvin Dropper',
         description:
-          'Interactive simulation of Lord Kelvin\'s 1867 electrostatic generator — watch charge build up and sparks fly!',
+          'Interactive simulation of Lord Kelvin\'s 1867 electrostatic water dropper — watch charge build up and sparks fly! By Andrew Fady.',
         start_url: '/',
         display: 'standalone',
         orientation: 'any',
         background_color: '#060612',
-        theme_color: '#0e0c28',
+        theme_color: '#060612',
         icons: [
           {
             src: '/icons/icon-192x192.png',

@@ -130,8 +130,12 @@ export default function OscilloscopePanel({ history, maxKV = MAX_VOLTAGE_KV }) {
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-        ctx.textAlign = 'center';
-        ctx.fillText('⚡', sparkScreenX, padT + 4);
+        ctx.beginPath();
+        ctx.moveTo(sparkScreenX - 3, padT - 1);
+        ctx.lineTo(sparkScreenX + 3, padT - 1);
+        ctx.lineTo(sparkScreenX, padT + 5);
+        ctx.closePath();
+        ctx.fill();
       }
 
       // ── Traces ─────────────────────────────────────────────────────────
@@ -194,7 +198,7 @@ export default function OscilloscopePanel({ history, maxKV = MAX_VOLTAGE_KV }) {
             onClick={() => setTrigger((v) => !v)}
             className={`scope-toggle ${trigger ? 'is-on' : ''}`}
             title="Pin the latest spark to a stable position">
-            ⚡ TRIG
+            TRIG
           </button>
           <button
             onClick={() => setFreeze((v) => !v)}

@@ -123,7 +123,7 @@ export default function SweepPanel({ params }) {
         {/* Best (optimum) point */}
         {bestPt && (
           <>
-            <circle cx={bestPt.x} cy={bestPt.y} r="3.5" fill={color} stroke="#0a0a16" strokeWidth="1" />
+            <circle className="sweep-best-pt" cx={bestPt.x} cy={bestPt.y} r="3.5" fill={color} stroke="#0a0a16" strokeWidth="1" />
             <text x={Math.min(Math.max(bestPt.x, PAD.l + 18), W - PAD.r - 18)}
               y={Math.max(bestPt.y - 7, PAD.t + 8)}
               fill={color} fontSize="8.5" textAnchor="middle" fontFamily="monospace">

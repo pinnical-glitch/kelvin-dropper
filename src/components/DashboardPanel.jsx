@@ -130,7 +130,7 @@ export default function DashboardPanel({ measurements, history, energyHistory, s
       <div className="data-panel-header">
         <span className="data-panel-title">📊 Laboratory Monitor</span>
         <span className="data-panel-badge">
-          {sparkActive ? '⚡ DISCHARGE' : '⚡ CHARGING'}
+          {sparkActive ? 'DISCHARGE' : 'CHARGING'}
         </span>
       </div>
 
@@ -153,7 +153,7 @@ export default function DashboardPanel({ measurements, history, energyHistory, s
                 ? 'rgba(74, 122, 255, 0.15)'
                 : 'transparent',
               color: activeTab === tab ? '#4a7aff' : 'var(--text-dim)',
-              transition: 'all 200ms var(--ease-out)',
+              transition: 'background-color 150ms var(--ease-out), color 150ms var(--ease-out)',
             }}>
             {tab === 'gauges' ? 'Gauges' : tab === 'charts' ? 'Charts' : 'History'}
           </button>

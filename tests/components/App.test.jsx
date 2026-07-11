@@ -71,7 +71,7 @@ describe('App', () => {
   it('renders the header with title', () => {
     render(<App />);
     expect(screen.getByText('Kelvin Dropper')).toBeInTheDocument();
-    expect(screen.getByText('Electrostatic Generator Laboratory')).toBeInTheDocument();
+    expect(screen.getByText('Andrew Fady')).toBeInTheDocument();
   });
 
   it('renders a canvas element for the simulation', () => {

@@ -17,18 +17,62 @@ import {
 } from './engine/constants.js';
 import { optimizeParams, OPTIMIZE_MODES } from './engine/optimize.js';
 
+const PARAM_KEYS = [
+  'flowRate', 'dropVolume', 'gapDistance', 'bucketCapacitance',
+  'inductionFactor', 'pressure', 'humidity', 'speedMultiplier', 'paused',
+];
+
+const DEFAULT_PARAMS = {
+  flowRate: DEFAULT_FLOW_RATE,
+  dropVolume: DEFAULT_DROP_VOLUME,
+  gapDistance: DEFAULT_GAP_DISTANCE,
+  bucketCapacitance: DEFAULT_BUCKET_CAPACITANCE,
+  inductionFactor: K_INDUCTION_DEFAULT,
+  pressure: DEFAULT_PRESSURE,
+  humidity: DEFAULT_HUMIDITY,
+  speedMultiplier: 1,
+  paused: false,
+};
+
+function encodeParams(p) {
+  const sp = new URLSearchParams();
+  for (const k of PARAM_KEYS) {
+    sp.set(k, k === 'paused' ? (p.paused ? '1' : '0') : String(p[k]));
+  }
+  return sp.toString();
+}
+
+function decodeParams(search) {
+  const sp = new URLSearchParams(search);
+  const out = {};
+  for (const k of PARAM_KEYS) {
+    if (!sp.has(k)) continue;
+    if (k === 'paused') out.paused = sp.get(k) === '1';
+    else {
+      const v = parseFloat(sp.get(k));
+      if (Number.isFinite(v)) out[k] = v;
+    }
+  }
+  return out;
+}
+
+function loadParams() {
+  const base = { ...DEFAULT_PARAMS };
+  try {
+    const stored = localStorage.getItem('kelvin-params');
+    if (stored) Object.assign(base, JSON.parse(stored));
+  } catch {}
+  try {
+    if (window.location.search) {
+      const q = decodeParams(window.location.search);
+      if (Object.keys(q).length) Object.assign(base, q);
+    }
+  } catch {}
+  return base;
+}
+
 export default function App() {
-  const [params, setParams] = useState({
-    flowRate: DEFAULT_FLOW_RATE,
-    dropVolume: DEFAULT_DROP_VOLUME,
-    gapDistance: DEFAULT_GAP_DISTANCE,
-    bucketCapacitance: DEFAULT_BUCKET_CAPACITANCE,
-    inductionFactor: K_INDUCTION_DEFAULT,
-    pressure: DEFAULT_PRESSURE,
-    humidity: DEFAULT_HUMIDITY,
-    speedMultiplier: 1,
-    paused: false,
-  });
+  const [params, setParams] = useState(loadParams);
   const [resetSignal, setResetSignal] = useState(0);
   const [isResetting, setIsResetting] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -43,6 +87,8 @@ export default function App() {
   const [chartHistory, setChartHistory] = useState([]);
   const [energyHistory, setEnergyHistory] = useState([]);
   const [sparkActive, setSparkActive] = useState(false);
+  const [sparkFlash, setSparkFlash] = useState(0);
+  const prevSparkRef = useRef(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const shortcutsRef = useRef(null);
   const [optimizing, setOptimizing] = useState(false);
@@ -50,6 +96,12 @@ export default function App() {
   const [optimizeMode, setOptimizeMode] = useState('efficiency');
   const [optimizeMenuOpen, setOptimizeMenuOpen] = useState(false);
   const optimizeMenuRef = useRef(null);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef(null);
+  const [shareCopied, setShareCopied] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(() => {
+    try { return !localStorage.getItem('kelvin-onboarded'); } catch { return false; }
+  });
 
   const handleReset = useCallback(() => {
     setResetSignal((s) => s + 1);
@@ -74,9 +126,47 @@ export default function App() {
     });
   }, []);
 
+  const dismissOnboarding = useCallback(() => {
+    try { localStorage.setItem('kelvin-onboarded', '1'); } catch {}
+    setShowOnboarding(false);
+  }, []);
+
+  const handleSavePNG = useCallback(() => {
+    const canvas = document.querySelector('.canvas-wrapper canvas');
+    if (!canvas) return;
+    try {
+      const url = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kelvin-dropper-${Date.now()}.png`;
+      a.click();
+    } catch {}
+    setExportMenuOpen(false);
+  }, []);
+
+  const handleCopyShareLink = useCallback(() => {
+    const url = `${window.location.origin}${window.location.pathname}?${encodeParams(params)}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(url)
+          .then(() => {
+            setShareCopied(true);
+            setTimeout(() => setShareCopied(false), 1500);
+          })
+          .catch(() => {});
+      }
+    } catch {}
+    setExportMenuOpen(false);
+  }, [params]);
+
   useEffect(() => {
     document.body.classList.toggle('theme-light', theme === 'light');
   }, [theme]);
+
+  // Persist tuned parameters so the setup survives a reload
+  useEffect(() => {
+    try { localStorage.setItem('kelvin-params', JSON.stringify(params)); } catch {}
+  }, [params]);
 
   const handleOptimize = useCallback((mode) => {
     if (optimizing) return;
@@ -224,6 +314,18 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleDown);
   }, [shortcutsOpen]);
 
+  // Close the export popover on outside click
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handleDown = (e) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleDown);
+    return () => document.removeEventListener('mousedown', handleDown);
+  }, [exportMenuOpen]);
+
   // Listen for voltage updates
   useEffect(() => {
     const handler = (e) => setTotalCharge(e.detail);
@@ -266,6 +368,10 @@ export default function App() {
       }
       setLogCount(log.length);
       setSparkActive(m.isSparking);
+      if (m.isSparking && !prevSparkRef.current) {
+        setSparkFlash((k) => k + 1);
+      }
+      prevSparkRef.current = m.isSparking;
 
       // Update chart history (sampled)
       setChartHistory((prev) => {
@@ -372,13 +478,37 @@ export default function App() {
       <div className="cursor-glow-voltage" />
 
       <div className={`dashboard-wrapper ${theme === 'light' ? 'theme-light' : ''}`}>
+
+        {/* ── First-run onboarding ─────────────────────────────────── */}
+        {showOnboarding && (
+          <div className="onboarding-overlay" role="dialog" aria-modal="true" aria-label="Getting started">
+            <div className="onboarding-card glass-surface">
+              <div className="onboarding-title">Welcome to the Kelvin Dropper</div>
+              <p className="onboarding-lead">
+                A live simulation of Kelvin's 1867 water-drop electrostatic generator.
+                Tune the apparatus and watch charge build until a spark jumps the gap.
+              </p>
+              <ul className="onboarding-list">
+                <li><strong>Sliders (right)</strong> — adjust flow, gap, capacitance &amp; more. Changes apply live.</li>
+                <li><strong>Potential bar</strong> — climbs as induction feedback charges the buckets.</li>
+                <li><strong>Spark</strong> — once voltage beats air's breakdown, a discharge fires between the spheres.</li>
+                <li><strong>OPTIMIZE</strong> auto-tunes for max power or efficiency; <strong>PAUSE</strong> / <strong>RESET</strong> steer the run.</li>
+                <li>Press <kbd>⌨</kbd> any time for the full keyboard shortcut list.</li>
+              </ul>
+              <button onClick={dismissOnboarding} className="btn btn-onboard-ok">
+                Start exploring
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* ── Top Navigation Bar ────────────────────────────────────── */}
         <nav className="top-nav header-nav">
           <div className="nav-brand">
             <div className="nav-logo">⚡</div>
             <div>
               <div className="nav-title">Kelvin Dropper</div>
-              <div className="nav-subtitle">Electrostatic Generator Laboratory</div>
+              <div className="nav-subtitle">Andrew Fady</div>
             </div>
           </div>
 
@@ -451,6 +581,27 @@ export default function App() {
                 </div>
               )}
             </div>
+            <div ref={exportMenuRef} style={{ position: 'relative' }}>
+              <button onClick={() => setExportMenuOpen((v) => !v)} className="btn btn-export"
+                title="Export a snapshot or copy a shareable link"
+                aria-expanded={exportMenuOpen}>
+                ⇪ EXPORT
+              </button>
+              {exportMenuOpen && (
+                <div className="export-menu glass-surface">
+                  <button onClick={handleSavePNG} className="export-menu-item">
+                    Save PNG snapshot
+                  </button>
+                  <button onClick={handleCopyShareLink} className="export-menu-item">
+                    {shareCopied ? 'Link copied!' : 'Copy share link'}
+                  </button>
+                </div>
+              )}
+            </div>
+            <button onClick={() => setShowOnboarding(true)} className="btn-icon"
+              title="How to use the simulator" aria-label="Show help">
+              ?
+            </button>
             <button onClick={handleToggleTheme} className="btn-icon"
               title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
               {theme === 'dark' ? '☀️' : '🌙'}
@@ -514,6 +665,9 @@ export default function App() {
           {/* Left: Canvas */}
           <div className="dashboard-left">
             <div className="canvas-wrapper">
+              {sparkFlash > 0 && (
+                <div key={sparkFlash} className="spark-flash" aria-hidden="true" />
+              )}
               <SimulationCanvas
                 params={params}
                 resetSignal={resetSignal}

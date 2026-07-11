@@ -19,6 +19,29 @@ import {
 // buckets grow proportionally with the container.
 const _view = { w: CANVAS_WIDTH, h: CANVAS_HEIGHT };
 
+// ── Elevation / glow scale (Priority 4: consistent shadow scale) ───────────
+// One scale for every shadowBlur in the renderer. GLOW_LG (heavy) is reserved
+// strictly for the spark moment; everything else stays subtle (SM / MD).
+const GLOW_SM = 8;
+const GLOW_MD = 16;
+const GLOW_LG = 28;
+
+// ── RGB-component tokens (mirror COLORS.* in constants.js) ─────────────────
+// Lets us write rgba(${RGB.glass}, a) instead of re-declaring the same rgb
+// triplets as scattered inline literals across the drawing code.
+const RGB = {
+  glass:      '160,200,240',
+  glassHi:    '200,230,255',
+  glassEdge:  '120,160,200',
+  brassHi:    '248,240,192',
+  brassDark:  '122,94,40',
+  copperDark: '153,85,51',
+  woodLight:  '90,58,32',
+  water:      '120,200,240',
+  white:      '255,255,255',
+  black:      '0,0,0',
+};
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Particle Classes
 // ═══════════════════════════════════════════════════════════════════════════
@@ -74,8 +97,17 @@ class Droplet {
     ctx.ellipse(this.x, this.y, sx, sy, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    // Refraction highlight — a bent light streak through the body (not just a
+    // specular dot), selling the droplet as a real refracting lens.
+    ctx.strokeStyle = `rgba(${RGB.white}, 0.16)`;
+    ctx.lineWidth = sx * 0.22;
+    ctx.beginPath();
+    ctx.moveTo(this.x - sx * 0.12, this.y - sy * 0.55);
+    ctx.quadraticCurveTo(this.x + sx * 0.18, this.y, this.x - sx * 0.12, this.y + sy * 0.55);
+    ctx.stroke();
+
     // Specular highlight
-    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.fillStyle = `rgba(${RGB.white}, 0.25)`;
     ctx.beginPath();
     ctx.ellipse(this.x - sx * 0.25, this.y - sy * 0.25, sx * 0.35, sy * 0.35, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -253,6 +285,38 @@ function roundRect(ctx, x, y, w, h, r) {
 // Authentic Apparatus Drawing Primitives
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** Brushed-metal texture — thin noise-lines along the metal's long axis.
+ *  Mirrors the wood-grain technique but reads as anisotropic machining marks
+ *  on brass/copper rather than organic grain. clipFn, if given, sets a
+ *  custom clip path (e.g. an ellipse or tapered bucket body). */
+function drawBrushedMetal(ctx, x, y, w, h, axis, rgb, alpha, clipFn) {
+  ctx.save();
+  if (typeof ctx.clip === 'function') {
+    if (clipFn) clipFn();
+    else { roundRect(ctx, x, y, w, h, 1); ctx.clip(); }
+  }
+  ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
+  ctx.lineWidth = 0.3;
+  if (axis === 'v') {
+    for (let i = 0; i < w; i += 2.2) {
+      const off = Math.sin(i * 0.9) * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x + i + off, y);
+      ctx.lineTo(x + i - off, y + h);
+      ctx.stroke();
+    }
+  } else {
+    for (let i = 0; i < h; i += 2.2) {
+      const off = Math.sin(i * 0.9) * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x, y + i + off);
+      ctx.lineTo(x + w, y + i - off);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 /** Draw mahogany base with wood grain */
 function drawMahoganyBase(ctx, x, y, w, h, time) {
   // Main base body
@@ -271,7 +335,7 @@ function drawMahoganyBase(ctx, x, y, w, h, time) {
   ctx.fill();
 
   // Wood grain lines (horizontal)
-  ctx.strokeStyle = 'rgba(90, 58, 32, 0.15)';
+  ctx.strokeStyle = `rgba(${RGB.woodLight}, 0.15)`;
   ctx.lineWidth = 0.5;
   for (let i = 0; i < h; i += 6 + Math.sin(i * 0.5 + time * 0.1) * 2) {
     const grainY = y + 4 + i % (h - 8);
@@ -310,14 +374,8 @@ function drawGlassPillar(ctx, x, y, pillarWidth, height) {
   roundRect(ctx, x + 2, y + 2, pillarWidth * 0.3, height - 4, 1.5);
   ctx.fill();
 
-  // Right edge
-  ctx.fillStyle = COLORS.glassEdge;
-  ctx.lineWidth = 0.5;
-  roundRect(ctx, x, y, pillarWidth, height, 2);
-  ctx.stroke();
-
-  // Glass refraction lines
-  ctx.strokeStyle = 'rgba(160, 200, 240, 0.06)';
+  // Primary refraction lines
+  ctx.strokeStyle = `rgba(${RGB.glass}, 0.06)`;
   ctx.lineWidth = 0.3;
   for (let i = 0; i < 3; i++) {
     const lineY = y + 8 + i * (height / 4);
@@ -327,6 +385,35 @@ function drawGlassPillar(ctx, x, y, pillarWidth, height) {
     ctx.lineTo(x + pillarWidth - 2 + offset * 0.5, lineY + 2);
     ctx.stroke();
   }
+
+  // Second, offset refraction layer — sells real glass (a second internal
+  // reflection plane) rather than a single flat highlight.
+  ctx.strokeStyle = `rgba(${RGB.glassHi}, 0.045)`;
+  ctx.lineWidth = 0.3;
+  for (let i = 0; i < 3; i++) {
+    const lineY = y + 12 + i * (height / 4) + 3;
+    const offset = Math.sin(i * 1.7 + 1) * 3 + 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 2 + offset, lineY);
+    ctx.lineTo(x + pillarWidth - 2 + offset * 0.5, lineY - 1.5);
+    ctx.stroke();
+  }
+
+  // Right edge
+  ctx.fillStyle = COLORS.glassEdge;
+  ctx.lineWidth = 0.5;
+  roundRect(ctx, x, y, pillarWidth, height, 2);
+  ctx.stroke();
+
+  // Chromatic-fringe rim — 1px cyan / magenta offset at the edge, the
+  // classic refraction signature of real glass (no sparkle, just dispersion).
+  ctx.lineWidth = 0.5;
+  ctx.strokeStyle = 'rgba(0, 220, 255, 0.32)';
+  roundRect(ctx, x + 1, y + 1, pillarWidth - 1, height - 2, 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 0, 200, 0.28)';
+  roundRect(ctx, x - 1, y - 1, pillarWidth + 1, height, 2);
+  ctx.stroke();
 
   // Base flange (brass mounting ring at top and bottom)
   [y + 1, y + height - 4].forEach((fy) => {
@@ -355,6 +442,9 @@ function drawBrassNozzle(ctx, cx, cy) {
   ctx.fillStyle = grad;
   roundRect(ctx, cx - w / 2, cy - h / 2, w, h, 2);
   ctx.fill();
+
+  // Brushed-metal machining marks along the body
+  drawBrushedMetal(ctx, cx - w / 2, cy - h / 2, w, h, 'h', RGB.brassDark, 0.22);
 
   // Threads (horizontal lines)
   ctx.strokeStyle = 'rgba(60, 40, 10, 0.3)';
@@ -390,7 +480,7 @@ function drawInductionCylinder(ctx, cx, cy, rx, ry, charge, glowIntensity, time)
   // Corona discharge glow (outer)
   if (norm > 0.1) {
     ctx.shadowColor = gClr;
-    ctx.shadowBlur = 20 * norm * breathe;
+    ctx.shadowBlur = GLOW_MD * norm * breathe;
   }
 
   // Cylinder body — metallic gradient
@@ -413,6 +503,10 @@ function drawInductionCylinder(ctx, cx, cy, rx, ry, charge, glowIntensity, time)
   ctx.lineWidth = 1;
   ctx.stroke();
 
+  // Brushed-metal machining marks across the ring face
+  drawBrushedMetal(ctx, cx - rx, cy - ry, rx * 2, ry * 2, 'h', RGB.brassDark, 0.18,
+    () => { ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.clip(); });
+
   // Inner hole (cutout)
   ctx.fillStyle = '#080714';
   ctx.beginPath();
@@ -427,7 +521,7 @@ function drawInductionCylinder(ctx, cx, cy, rx, ry, charge, glowIntensity, time)
   ctx.stroke();
 
   // Specular highlight on top
-  ctx.fillStyle = 'rgba(248, 240, 192, 0.15)';
+  ctx.fillStyle = `rgba(${RGB.brassHi}, 0.15)`;
   ctx.beginPath();
   ctx.ellipse(cx - rx * 0.2, cy - ry * 0.2, rx * 0.3, ry * 0.3, -0.3, 0, Math.PI * 2);
   ctx.fill();
@@ -470,13 +564,20 @@ function drawBrassBucket(ctx, cx, cy, bucketW, bucketH, charge, time) {
   ctx.fillStyle = bodyGrad;
 
   // Bucket shape (tapered cylinder)
-  ctx.beginPath();
-  ctx.moveTo(cx - hw - taper, cy - hh);
-  ctx.lineTo(cx + hw + taper, cy - hh);
-  ctx.lineTo(cx + hw, cy + hh);
-  ctx.lineTo(cx - hw, cy + hh);
-  ctx.closePath();
+  const bucketPath = () => {
+    ctx.beginPath();
+    ctx.moveTo(cx - hw - taper, cy - hh);
+    ctx.lineTo(cx + hw + taper, cy - hh);
+    ctx.lineTo(cx + hw, cy + hh);
+    ctx.lineTo(cx - hw, cy + hh);
+    ctx.closePath();
+  };
+  bucketPath();
   ctx.fill();
+
+  // Brushed-metal machining marks down the tapered body
+  drawBrushedMetal(ctx, cx - hw - taper - 2, cy - hh, (hw + taper) * 2 + 4, bucketH, 'v',
+    RGB.brassDark, 0.2, bucketPath);
 
   // Rim (thick brass ring at top)
   ctx.fillStyle = COLORS.brassLight;
@@ -550,7 +651,7 @@ function drawBrassBucket(ctx, cx, cy, bucketW, bucketH, charge, time) {
   if (norm > 0.1) {
     const breathe = 1 + Math.sin(time * 2) * 0.12 * norm;
     ctx.shadowColor = gClr;
-    ctx.shadowBlur = 25 * norm * breathe;
+    ctx.shadowBlur = GLOW_MD * norm * breathe;
     ctx.strokeStyle = 'transparent';
     ctx.beginPath();
     ctx.moveTo(cx - hw - taper, cy - hh);
@@ -580,7 +681,7 @@ function drawBrassBucket(ctx, cx, cy, bucketW, bucketH, charge, time) {
 /** Draw a polished brass ball electrode */
 function drawBallElectrode(ctx, cx, cy, radius, charge, norm, time) {
   // Shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fillStyle = `rgba(${RGB.black}, 0.3)`;
   ctx.beginPath();
   ctx.ellipse(cx + 2, cy + radius + 4, radius * 0.8, radius * 0.3, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -600,6 +701,10 @@ function drawBallElectrode(ctx, cx, cy, radius, charge, norm, time) {
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.fill();
 
+  // Brushed-metal lathe marks on the sphere (vertical, clipped to the ball)
+  drawBrushedMetal(ctx, cx - radius, cy - radius, radius * 2, radius * 2, 'v',
+    RGB.brassDark, 0.16, () => { ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2); ctx.clip(); });
+
   // Highlight dot
   ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
   ctx.beginPath();
@@ -618,7 +723,7 @@ function drawBallElectrode(ctx, cx, cy, radius, charge, norm, time) {
     const gClr = charge >= 0 ? COLORS.positiveChargeGlow : COLORS.negativeChargeGlow;
     const glowAlpha = (norm - 0.15) * 0.3 * breathe;
     ctx.shadowColor = gClr;
-    ctx.shadowBlur = 15 * norm * breathe;
+    ctx.shadowBlur = GLOW_MD * norm * breathe;
     ctx.fillStyle = hexToRgba(gClr, glowAlpha);
     ctx.beginPath();
     ctx.arc(cx, cy, radius * 1.2, 0, Math.PI * 2);
@@ -643,6 +748,9 @@ function drawTerminalPost(ctx, cx, cy, label) {
   ctx.fillStyle = COLORS.copperDark;
   roundRect(ctx, cx + 1, cy - 5, 2, 10, 1);
   ctx.fill();
+
+  // Brushed-copper machining marks along the post
+  drawBrushedMetal(ctx, cx - 4, cy - 6, 8, 12, 'h', RGB.copperDark, 0.25);
 
   // Terminal screw head (top)
   ctx.fillStyle = COLORS.ballShadow;
@@ -728,11 +836,11 @@ function drawLightningBolt(ctx, x1, y1, x2, y2, intensity, branches = 5) {
   const dy = y2 - y1;
   const pts = [];
 
-  // Ionization channel (outer glow)
+  // Ionization channel (outer glow) — the one place GLOW_LG is allowed
   ctx.strokeStyle = `rgba(200, 200, 255, ${0.15 * intensity})`;
   ctx.lineWidth = 18 * intensity;
   ctx.shadowColor = '#aaccff';
-  ctx.shadowBlur = 40 * intensity;
+  ctx.shadowBlur = GLOW_LG * intensity;
   ctx.beginPath();
   ctx.moveTo(x1, y1);
   for (let i = 1; i < segments; i++) {
@@ -762,7 +870,7 @@ function drawLightningBolt(ctx, x1, y1, x2, y2, intensity, branches = 5) {
   ctx.strokeStyle = `rgba(160, 140, 255, ${0.5 * intensity})`;
   ctx.lineWidth = 6 * intensity;
   ctx.shadowColor = '#8866ff';
-  ctx.shadowBlur = 25 * intensity;
+  ctx.shadowBlur = GLOW_MD * intensity;
   ctx.beginPath();
   ctx.moveTo(x1, y1);
   for (const p of pts) ctx.lineTo(p.x, p.y);
@@ -770,22 +878,42 @@ function drawLightningBolt(ctx, x1, y1, x2, y2, intensity, branches = 5) {
   ctx.stroke();
   ctx.shadowBlur = 0;
 
-  // Branches
+  // Fractal branches — 2 levels total (primary + sub-branches), capped.
+  const drawBranch = (sx, sy, angle, len, depth) => {
+    const segs = 3 + Math.floor(Math.random() * 3);
+    let px = sx, py = sy;
+    const bpts = [];
+    for (let i = 1; i <= segs; i++) {
+      const a = angle + (Math.random() - 0.5) * 0.5;
+      const step = (len / segs) * (1 + (Math.random() - 0.5) * 0.3);
+      px += Math.cos(a) * step;
+      py += Math.sin(a) * step;
+      bpts.push([px, py]);
+    }
+    ctx.strokeStyle = `rgba(180, 160, 255, ${0.3 * intensity / depth})`;
+    ctx.lineWidth = Math.max(0.4, 1.5 * intensity / depth);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    for (const bp of bpts) ctx.lineTo(bp[0], bp[1]);
+    ctx.stroke();
+
+    // Sub-branches of branches (recursion capped at depth 2 → 2 levels)
+    if (depth < 2) {
+      const kids = 1 + Math.floor(Math.random() * 2);
+      for (let k = 0; k < kids; k++) {
+        const ip = bpts[Math.floor(Math.random() * (bpts.length - 1)) + 1];
+        const na = angle + (Math.random() - 0.5) * 1.2;
+        drawBranch(ip[0], ip[1], na, len * 0.5, depth + 1);
+      }
+    }
+  };
+
   for (let b = 0; b < branches; b++) {
     const idx = Math.floor(Math.random() * (pts.length - 2)) + 1;
     const p = pts[idx];
     const angle = Math.random() * Math.PI - Math.PI / 2;
     const len = 10 + Math.random() * 40 * intensity;
-    const bx = p.x + Math.cos(angle) * len;
-    const by = p.y + Math.sin(angle) * len;
-    ctx.strokeStyle = `rgba(180, 160, 255, ${0.3 * intensity})`;
-    ctx.lineWidth = 1.5 * intensity;
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
-    ctx.lineTo((p.x + bx) / 2 + (Math.random() - 0.5) * 8,
-      (p.y + by) / 2 + (Math.random() - 0.5) * 5);
-    ctx.lineTo(bx, by);
-    ctx.stroke();
+    drawBranch(p.x, p.y, angle, len, 1);
   }
   ctx.shadowBlur = 0;
 }
@@ -913,7 +1041,7 @@ function drawOscilloscope(ctx, x, y, w, h, history, maxVal) {
     ctx.strokeStyle = hexToRgba(color, 0.15);
     ctx.lineWidth = 6;
     ctx.shadowColor = color;
-    ctx.shadowBlur = glow || 4;
+    ctx.shadowBlur = glow || GLOW_SM;
     ctx.beginPath();
     for (let i = 0; i < data.length; i++) {
       const px = x + w - 4 - ((data.length - 1 - i) / (data.length - 1)) * (w - 8);
@@ -991,12 +1119,15 @@ function drawCoronaDischarge(ctx, cx, cy, radius, voltage, time, maxKV) {
   const breathe = 1 + Math.sin(time * 3 + cx * 0.05) * 0.15;
   const spread = radius * (1.5 + norm * 2.5) * breathe;
 
-  // Outer halo
+  // Outer halo — Rayleigh-style shift: warm (white-shifted) core fading to a
+  // blue-shifted rim, instead of a flat single-hue radial gradient.
+  const warmCore = voltage >= 0 ? '255,235,215' : '205,238,255';
+  const blueEdge = '120,165,255';
   const grad = ctx.createRadialGradient(cx, cy, radius * 0.5, cx, cy, spread);
   const alpha = (norm - 0.25) * 0.3;
-  grad.addColorStop(0, hexToRgba(color, alpha * 0.6));
-  grad.addColorStop(0.3, hexToRgba(color, alpha * 0.25));
-  grad.addColorStop(0.6, hexToRgba(color, alpha * 0.08));
+  grad.addColorStop(0, `rgba(${warmCore}, ${alpha * 0.7})`);
+  grad.addColorStop(0.25, hexToRgba(color, alpha * 0.6));
+  grad.addColorStop(0.6, `rgba(${blueEdge}, ${alpha * 0.18})`);
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
   ctx.beginPath();
@@ -1709,6 +1840,23 @@ function drawFrame(ctx, engine, droplets, particles, splashes, ions, dt, chartHi
   drawBrassBucket(ctx, lStreamX, bucketY, bW, bH, V1, time);
   drawBrassBucket(ctx, rStreamX, bucketY, bW, bH, V2, time);
 
+  // ── Faint caustics where droplets land on the bucket rims ───────────────
+  for (let i = 0; i < droplets.length; i++) {
+    const d = droplets[i];
+    if (d.progress <= 0.85) continue;
+    const bx = (i < perStreamCount) ? lStreamX : rStreamX;
+    const rimY = bucketY - bH / 2 + 3;
+    const ca = 0.05 * (1 - (d.progress - 0.85) / 0.15);
+    const cr = 9 * d.radius;
+    const cg = ctx.createRadialGradient(bx, rimY, 0, bx, rimY, cr);
+    cg.addColorStop(0, `rgba(${RGB.white}, ${ca})`);
+    cg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.ellipse(bx, rimY, cr, cr * 0.35, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   // ── Discharge Rods with Ball Electrodes ─────────────────────────────────
   const leftRodX = s(LAYOUT.leftRod.x);
   const rightRodX = s(LAYOUT.rightRod.x);
@@ -1758,7 +1906,7 @@ function drawFrame(ctx, engine, droplets, particles, splashes, ions, dt, chartHi
     ctx.font = '12px sans-serif';
     ctx.textBaseline = 'top';
     ctx.textAlign = 'center';
-    ctx.fillText('⇄', (leftBallX + rightBallX) / 2, rodY + ballR + 20);
+    ctx.fillText('⟷', (leftBallX + rightBallX) / 2, rodY + ballR + 20);
     ctx.font = '6px monospace';
     ctx.fillStyle = 'rgba(100,130,220,0.15)';
     ctx.fillText('ADJUST GAP', (leftBallX + rightBallX) / 2, rodY + ballR + 32);
@@ -1900,7 +2048,7 @@ function drawFrame(ctx, engine, droplets, particles, splashes, ions, dt, chartHi
     ctx.font = 'bold 9px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillText('⚠ HIGH VOLTAGE', w / 2, 4);
+    ctx.fillText('HIGH VOLTAGE', w / 2, 4);
   }
 
   // Status bar
@@ -1913,11 +2061,11 @@ function drawFrame(ctx, engine, droplets, particles, splashes, ions, dt, chartHi
     `Cycle ${engine.cycleCount}`,
     `|ΔV| ${diff.toFixed(2)} ${UNITS.voltage}`,
     `Peak ${meas.peakVoltage.toFixed(1)} ${UNITS.voltage}`,
-    `E⛭ ${meas.sparkEnergy.toFixed(2)} ${UNITS.energy}`,
-    `f⛭ ${meas.sparkRate.toFixed(2)} Hz`,
+    `E ${meas.sparkEnergy.toFixed(2)} ${UNITS.energy}`,
+    `f ${meas.sparkRate.toFixed(2)} Hz`,
   ];
-  if (engine.sparkActive) statusParts.push('⚡ DISCHARGE');
-  if (engine.paused) statusParts.push('⏸ PAUSED');
+  if (engine.sparkActive) statusParts.push('DISCHARGE');
+  if (engine.paused) statusParts.push('PAUSED');
 
   ctx.fillText(statusParts.join('  ·  '), w / 2, h - 4);
 

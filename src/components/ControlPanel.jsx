@@ -98,7 +98,7 @@ export default function ControlPanel({ params, onChange }) {
                 ? 'rgba(74, 122, 255, 0.15)'
                 : 'transparent',
               color: activeSection === key ? '#4a7aff' : 'var(--text-dim)',
-              transition: 'all 200ms var(--ease-out)',
+              transition: 'background 140ms var(--ease-out), color 140ms var(--ease-out)',
             }}>
             {label}
           </button>
